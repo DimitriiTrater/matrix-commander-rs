@@ -425,8 +425,8 @@ pub(crate) async fn restore_login(credentials: &Credentials, ap: &Args) -> Resul
 }
 
 /// Constructor for matrix-sdk async Client, based on login_username().
-pub(crate) async fn login<'a>(
-    ap: &'a mut Args,
+pub(crate) async fn login(
+    ap: &mut Args,
     homeserver: &Url,
     username: &str,
     password: &str,
@@ -918,7 +918,7 @@ pub(crate) async fn get_display_name(client: &Client, output: Output) -> Result<
 /// Set display name of the current user.
 pub(crate) async fn set_display_name(
     client: &Client,
-    name: &String,
+    name: &str,
     _output: Output,
 ) -> Result<(), Error> {
     debug!("Set display name of current user");
@@ -2126,9 +2126,9 @@ fn print_room_members(room_id: &OwnedRoomId, members: &[RoomMember], output: Out
                     "Room:    {:?}    Member:    {:?}    {:?}    {:?}    {:?}    {:?}    \"{}\"",
                     room_id,
                     m.user_id(),
-                    m.display_name().as_deref().unwrap_or(""),
+                    m.display_name().unwrap_or(""),
                     m.name(),
-                    m.avatar_url().as_deref().unwrap_or("".into()),
+                    m.avatar_url().unwrap_or("".into()),
                     m.power_level(),
                     m.membership(),
                 )
@@ -2453,29 +2453,31 @@ pub(crate) async fn delete_devices(
     }
 }
 
+pub struct Message<'a> {
+    pub client: &'a Client,
+    pub msgs: &'a [String],
+    pub roomnames: &'a [String],
+    pub code: bool,
+    pub markdown: bool,
+    pub notice: bool,
+    pub emote: bool,
+    pub html: bool,
+}
+
 /// Send one or more text message
 /// supporting various formats and types.
-pub(crate) async fn message(
-    client: &Client,
-    msgs: &[String],
-    roomnames: &[String],
-    code: bool,
-    markdown: bool,
-    notice: bool,
-    emote: bool,
-    html: bool,
-) -> Result<(), Error> {
+pub(crate) async fn message<'a>(message: Message<'a>) -> Result<(), Error> {
     debug!(
         "In message(): roomnames are {:?}, msgs are {:?}",
-        roomnames, msgs
+        message.roomnames, message.msgs
     );
-    if roomnames.is_empty() {
+    if message.roomnames.is_empty() {
         return Err(Error::InvalidRoom);
     }
     let mut fmsgs: Vec<MessageType> = Vec::new(); // formatted msgs
     let mut fmt_msg: String;
-    for msg in msgs.iter() {
-        let (nmsg, md) = if code {
+    for msg in message.msgs.iter() {
+        let (nmsg, md) = if message.code {
             fmt_msg = String::from("```");
             // fmt_msg.push_str("name-of-language");  // Todo
             fmt_msg.push('\n');
@@ -2486,21 +2488,21 @@ pub(crate) async fn message(
             fmt_msg.push_str("```");
             (&fmt_msg, true)
         } else {
-            (msg, markdown)
+            (msg, message.markdown)
         };
 
-        let fmsg = if notice {
+        let fmsg = if message.notice {
             MessageType::Notice(if md {
                 NoticeMessageEventContent::markdown(nmsg)
-            } else if html {
+            } else if message.html {
                 NoticeMessageEventContent::html(nmsg, nmsg)
             } else {
                 NoticeMessageEventContent::plain(nmsg)
             })
-        } else if emote {
+        } else if message.emote {
             MessageType::Emote(if md {
                 EmoteMessageEventContent::markdown(nmsg)
-            } else if html {
+            } else if message.html {
                 EmoteMessageEventContent::html(nmsg, nmsg)
             } else {
                 EmoteMessageEventContent::plain(nmsg)
@@ -2508,7 +2510,7 @@ pub(crate) async fn message(
         } else {
             MessageType::Text(if md {
                 TextMessageEventContent::markdown(nmsg)
-            } else if html {
+            } else if message.html {
                 TextMessageEventContent::html(nmsg, nmsg)
             } else {
                 TextMessageEventContent::plain(nmsg)
@@ -2520,10 +2522,10 @@ pub(crate) async fn message(
         return Ok(()); // nothing to do
     }
     let mut err_count = 0u32;
-    for roomname in roomnames.iter() {
+    for roomname in message.roomnames.iter() {
         let proom = RoomId::parse(roomname.replace("\\!", "!")).unwrap(); // remove possible escape
         debug!("In message(): parsed room name is {:?}", proom);
-        let room = client.get_room(&proom).ok_or(Error::InvalidRoom)?;
+        let room = message.client.get_room(&proom).ok_or(Error::InvalidRoom)?;
         for fmsg in fmsgs.iter() {
             match room.send(RoomMessageEventContent::new(fmsg.clone())).await {
                 Ok(response) => debug!("message send successful {:?}", response),

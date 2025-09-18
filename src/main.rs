@@ -86,7 +86,7 @@ use crate::mclient::{
     replace_star_with_rooms, restore_credentials, restore_login, room_ban, room_create,
     room_enable_encryption, room_forget, room_get_state, room_get_visibility, room_invite,
     room_join, room_kick, room_leave, room_resolve_alias, room_unban, rooms, set_avatar,
-    set_avatar_url, set_display_name, unset_avatar_url, verify,
+    set_avatar_url, set_display_name, unset_avatar_url, verify, Message,
 };
 
 // import matrix-sdk Client related code related to receiving messages and listening
@@ -277,13 +277,25 @@ pub enum Error {
     IO(#[from] std::io::Error),
 
     #[error(transparent)]
-    Matrix(#[from] matrix_sdk::Error),
+    Matrix(#[from] Box<matrix_sdk::Error>),
 
     #[error(transparent)]
     Json(#[from] serde_json::Error),
 
     #[error(transparent)]
-    Http(#[from] matrix_sdk::HttpError),
+    Http(#[from] Box<matrix_sdk::HttpError>),
+}
+
+impl From<matrix_sdk::Error> for Error {
+    fn from(error: matrix_sdk::Error) -> Self {
+        Error::Matrix(Box::new(error))
+    }
+}
+
+impl From<matrix_sdk::HttpError> for Error {
+    fn from(error: matrix_sdk::HttpError) -> Self {
+        Error::Http(Box::new(error))
+    }
 }
 
 /// Function to create custom error messaages on the fly with static text
@@ -322,13 +334,13 @@ impl Login {
 impl FromStr for Login {
     type Err = ();
     fn from_str(src: &str) -> Result<Login, ()> {
-        return match src.to_lowercase().trim() {
+        match src.to_lowercase().trim() {
             "none" => Ok(Login::None),
             "password" => Ok(Login::Password),
             "access_token" | "access-token" | "accesstoken" => Ok(Login::AccessToken),
             "sso" => Ok(Login::Sso),
             _ => Err(()),
-        };
+        }
     }
 }
 
@@ -371,11 +383,11 @@ impl Sync {
 impl FromStr for Sync {
     type Err = ();
     fn from_str(src: &str) -> Result<Sync, ()> {
-        return match src.to_lowercase().trim() {
+        match src.to_lowercase().trim() {
             "off" => Ok(Sync::Off),
             "full" => Ok(Sync::Full),
             _ => Err(()),
-        };
+        }
     }
 }
 
@@ -396,7 +408,7 @@ enum Version {
     Check,
 }
 
-/// is_ functions for the enum
+// /// is_ functions for the enum
 // impl Version {
 //     pub fn is_check(&self) -> bool {
 //         self == &Self::Check
@@ -407,10 +419,10 @@ enum Version {
 impl FromStr for Version {
     type Err = ();
     fn from_str(src: &str) -> Result<Version, ()> {
-        return match src.to_lowercase().trim() {
+        match src.to_lowercase().trim() {
             "check" => Ok(Version::Check),
             _ => Err(()),
-        };
+        }
     }
 }
 
@@ -464,14 +476,14 @@ impl Verify {
 impl FromStr for Verify {
     type Err = ();
     fn from_str(src: &str) -> Result<Verify, ()> {
-        return match src.to_lowercase().trim() {
+        match src.to_lowercase().trim() {
             "none" => Ok(Verify::None),
             "manual-device" => Ok(Verify::ManualDevice),
             "manual-user" => Ok(Verify::ManualUser),
             "emoji" => Ok(Verify::Emoji),
             "emoji-req" => Ok(Verify::EmojiReq),
             _ => Err(()),
-        };
+        }
     }
 }
 
@@ -513,12 +525,12 @@ impl Logout {
 impl FromStr for Logout {
     type Err = ();
     fn from_str(src: &str) -> Result<Logout, ()> {
-        return match src.to_lowercase().trim() {
+        match src.to_lowercase().trim() {
             "none" => Ok(Logout::None),
             "me" => Ok(Logout::Me),
             "all" => Ok(Logout::All),
             _ => Err(()),
-        };
+        }
     }
 }
 
@@ -575,14 +587,14 @@ impl Listen {
 impl FromStr for Listen {
     type Err = ();
     fn from_str(src: &str) -> Result<Listen, ()> {
-        return match src.to_lowercase().trim() {
+        match src.to_lowercase().trim() {
             "never" => Ok(Listen::Never),
             "once" => Ok(Listen::Once),
             "forever" => Ok(Listen::Forever),
             "tail" => Ok(Listen::Tail),
             "all" => Ok(Listen::All),
             _ => Err(()),
-        };
+        }
     }
 }
 
@@ -677,13 +689,13 @@ impl Output {
 impl FromStr for Output {
     type Err = ();
     fn from_str(src: &str) -> Result<Output, ()> {
-        return match src.to_lowercase().replace('-', "_").trim() {
+        match src.to_lowercase().replace('-', "_").trim() {
             "text" => Ok(Output::Text),
             "json" => Ok(Output::Json),
             "jsonmax" | "json_max" => Ok(Output::JsonMax), // accept all 3: jsonmax, json-max, json_max
             "jsonspec" | "json_spec" => Ok(Output::JsonSpec),
             _ => Err(()),
-        };
+        }
     }
 }
 
@@ -2945,16 +2957,16 @@ pub(crate) async fn cli_message(client: &Client, ap: &Args) -> Result<(), Error>
                                 "Read {n} bytes containing \"{}\\n\" from pipe stream.",
                                 trim_newline(&mut line.clone())
                             );
-                            match message(
+                            match message(Message {
                                 client,
-                                &[line],
-                                &ap.room,
-                                ap.code,
-                                ap.markdown,
-                                ap.notice,
-                                ap.emote,
-                                ap.html,
-                            )
+                                msgs: &[line],
+                                roomnames: &ap.room,
+                                code: ap.code,
+                                markdown: ap.markdown,
+                                notice: ap.notice,
+                                emote: ap.emote,
+                                html: ap.html,
+                            })
                             .await
                             {
                                 Ok(()) => {
@@ -2993,16 +3005,16 @@ pub(crate) async fn cli_message(client: &Client, ap: &Args) -> Result<(), Error>
     if fmsgs.is_empty() {
         return Ok(()); // nothing to do
     }
-    message(
+    message(Message {
         client,
-        &fmsgs,
-        &ap.room,
-        ap.code,
-        ap.markdown,
-        ap.notice,
-        ap.emote,
-        ap.html,
-    )
+        msgs: &fmsgs,
+        roomnames: &ap.room,
+        code: ap.code,
+        markdown: ap.markdown,
+        notice: ap.notice,
+        emote: ap.emote,
+        html: ap.html,
+    })
     .await // returning
 }
 
